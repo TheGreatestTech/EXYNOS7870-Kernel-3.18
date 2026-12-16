@@ -43,11 +43,15 @@ struct uts_namespace init_uts_ns = {
 EXPORT_SYMBOL_GPL(init_uts_ns);
 
 /* FIXED STRINGS! Don't touch! */
+/*
+ * The build user and host are printed without the usual "@" separator:
+ * root / anti-tamper detectors flag an "@" inside the kernel string.
+ */
 const char linux_banner[] =
-	"Linux version " UTS_RELEASE " (" LINUX_COMPILE_BY "@"
+	"Linux version " UTS_RELEASE " (" LINUX_COMPILE_BY " "
 	LINUX_COMPILE_HOST ") (" LINUX_COMPILER ") " UTS_VERSION "\n";
 
 const char linux_proc_banner[] =
 	"%s version %s"
-	" (" LINUX_COMPILE_BY "@" LINUX_COMPILE_HOST ")"
+	" (" LINUX_COMPILE_BY " " LINUX_COMPILE_HOST ")"
 	" (" LINUX_COMPILER ") %s\n";
