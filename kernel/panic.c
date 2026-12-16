@@ -124,7 +124,11 @@ void panic(const char *fmt, ...)
 	if (!test_taint(TAINT_DIE) && oops_in_progress <= 1)
 		dump_stack();
 #endif
+#ifdef CONFIG_SCHED_DEBUG
+	/* sysrq_sched_debug_show() lives in kernel/sched/debug.c, which is
+	 * only built when CONFIG_SCHED_DEBUG is set. */
 	sysrq_sched_debug_show();
+#endif
 	/*
 	 * If we have crashed and we have a crash kernel loaded let it handle
 	 * everything else.

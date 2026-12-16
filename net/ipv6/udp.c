@@ -527,9 +527,11 @@ try_again:
 		}
 		*addr_len = sizeof(*sin6);
 
+#ifdef CONFIG_CGROUP_BPF
 		if (cgroup_bpf_enabled)
 			BPF_CGROUP_RUN_PROG_UDP6_RECVMSG_LOCK(sk,
 						(struct sockaddr *)sin6);
+#endif
 	}
 
 	if (np->rxopt.all)
@@ -1330,6 +1332,7 @@ do_udp_sendmsg:
 		fl6.saddr = np->saddr;
 	fl6.fl6_sport = inet->inet_sport;
 
+#ifdef CONFIG_CGROUP_BPF
 	if (cgroup_bpf_enabled && !connected) {
 		err = BPF_CGROUP_RUN_PROG_UDP6_SENDMSG_LOCK(sk,
 					   (struct sockaddr *)sin6, &fl6.saddr);
@@ -1352,6 +1355,7 @@ do_udp_sendmsg:
 			fl6.daddr = sin6->sin6_addr;
 		}
 	}
+#endif
 
 	final_p = fl6_update_dst(&fl6, opt, &final);
 	if (final_p)
