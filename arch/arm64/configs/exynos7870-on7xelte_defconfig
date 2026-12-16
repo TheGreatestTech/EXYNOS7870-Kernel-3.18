@@ -133,11 +133,11 @@ CONFIG_MEMCG_HIGHER_SWAPPINESS=0
 # CONFIG_CGROUP_PERF is not set
 CONFIG_CGROUP_SCHED=y
 # The 5.4 eBPF stack in this tree was backported for Android 12 (ART's
-# bpfloader).  This ROM is Android 11 / LineageOS 18.1, which does not use
-# it.  Disabling BPF removes the verifier, the JIT and the whole kernel/bpf/
-# directory from the build.
-# CONFIG_CGROUP_BPF is not set
-# CONFIG_SOCK_CGROUP_DATA is not set
+# bpfloader).  The ROM does not use BPF at all, so leaving it in costs
+# nothing at runtime - but turning it off made the device bootloop, so it
+# stays enabled.
+CONFIG_CGROUP_BPF=y
+CONFIG_SOCK_CGROUP_DATA=y
 CONFIG_FAIR_GROUP_SCHED=y
 # CONFIG_CFS_BANDWIDTH is not set
 # CONFIG_RT_GROUP_SCHED is not set
@@ -165,7 +165,7 @@ CONFIG_SYSCTL=y
 CONFIG_ANON_INODES=y
 CONFIG_HAVE_UID16=y
 CONFIG_SYSCTL_EXCEPTION_TRACE=y
-# CONFIG_BPF is not set
+CONFIG_BPF=y
 CONFIG_EXPERT=y
 CONFIG_UID16=y
 # CONFIG_SGETMASK_SYSCALL is not set
@@ -182,8 +182,7 @@ CONFIG_EPOLL=y
 CONFIG_SIGNALFD=y
 CONFIG_TIMERFD=y
 CONFIG_EVENTFD=y
-# Android 11 / LOS 18.1 does not need the Android 12 eBPF stack.
-# CONFIG_BPF_SYSCALL is not set
+CONFIG_BPF_SYSCALL=y
 CONFIG_SHMEM=y
 CONFIG_AIO=y
 CONFIG_ADVISE_SYSCALLS=y
@@ -764,7 +763,7 @@ CONFIG_NETFILTER_XT_TARGET_TCPMSS=y
 # Xtables matches
 #
 # CONFIG_NETFILTER_XT_MATCH_ADDRTYPE is not set
-# CONFIG_NETFILTER_XT_MATCH_BPF is not set
+CONFIG_NETFILTER_XT_MATCH_BPF=y
 # CONFIG_NETFILTER_XT_MATCH_CGROUP is not set
 # CONFIG_NETFILTER_XT_MATCH_CLUSTER is not set
 CONFIG_NETFILTER_XT_MATCH_COMMENT=y
@@ -947,8 +946,8 @@ CONFIG_NET_CLS_U32=y
 # CONFIG_NET_CLS_RSVP6 is not set
 # CONFIG_NET_CLS_FLOW is not set
 # CONFIG_NET_CLS_CGROUP is not set
-# CONFIG_NET_CLS_BPF is not set
-# CONFIG_NET_ACT_BPF is not set
+CONFIG_NET_CLS_BPF=y
+CONFIG_NET_ACT_BPF=y
 CONFIG_NET_EMATCH=y
 CONFIG_NET_EMATCH_STACK=32
 # CONFIG_NET_EMATCH_CMP is not set
@@ -985,7 +984,7 @@ CONFIG_XPS=y
 # CONFIG_CGROUP_NET_CLASSID is not set
 CONFIG_NET_RX_BUSY_POLL=y
 CONFIG_BQL=y
-# CONFIG_BPF_JIT is not set
+CONFIG_BPF_JIT=y
 CONFIG_HAVE_EBPF_JIT=y
 CONFIG_NET_FLOW_LIMIT=y
 
