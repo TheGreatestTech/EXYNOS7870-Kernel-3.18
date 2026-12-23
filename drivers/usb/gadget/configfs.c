@@ -10,6 +10,10 @@
 #include "u_os_desc.h"
 #include <linux/soc/samsung/exynos-soc.h>
 
+#ifdef CONFIG_USB_G_ANDROID
+extern int android_usb_release_udc(void);
+#endif
+
 #ifdef CONFIG_USB_CONFIGFS_UEVENT
 #include <linux/platform_device.h>
 #include <linux/kdev_t.h>
@@ -339,6 +343,11 @@ static ssize_t gadget_dev_desc_UDC_store(struct gadget_info *gi,
 			goto err;
 		}
 		ret = udc_attach_driver(name, &gi->composite.gadget_driver);
+#ifdef CONFIG_USB_G_ANDROID
+		if (ret == -EBUSY && android_usb_release_udc() == 0)
+			ret = udc_attach_driver(name,
+					&gi->composite.gadget_driver);
+#endif
 		if (ret)
 			goto err;
 		gi->udc_name = name;

@@ -121,6 +121,8 @@ struct android_dev {
 				struct usb_request *req);
 
 	bool enabled;
+	bool functions_ready;
+	bool handoff;
 	int disable_depth;
 	struct mutex mutex;
 	bool connected;
@@ -140,6 +142,9 @@ static struct class *android_class;
 static struct android_dev *_android_dev;
 static int android_bind_config(struct usb_configuration *c);
 static void android_unbind_config(struct usb_configuration *c);
+static int android_setup(struct usb_gadget *gadget,
+		const struct usb_ctrlrequest *c);
+static int android_usb_ensure_bound(void);
 
 /* string IDs are assigned dynamically */
 #define STRING_MANUFACTURER_IDX		0
@@ -429,6 +434,12 @@ static int functionfs_ready_callback(struct ffs_data *ffs)
 	int ret = 0;
 
 	mutex_lock(&dev->mutex);
+
+	if (!dev->cdev) {
+		ret = android_usb_ensure_bound();
+		if (ret)
+			goto err;
+	}
 
 	ret = functionfs_bind(ffs, dev->cdev);
 	if (ret)
@@ -1740,15 +1751,25 @@ static ssize_t enable_store(struct device *pdev, struct device_attribute *attr,
 			    const char *buff, size_t size)
 {
 	struct android_dev *dev = dev_get_drvdata(pdev);
-	struct usb_composite_dev *cdev = dev->cdev;
+	struct usb_composite_dev *cdev;
 	struct android_usb_function *f;
 	int enabled = 0;
-
-
-	if (!cdev)
-		return -ENODEV;
+	int ret;
 
 	mutex_lock(&dev->mutex);
+
+	if (!dev->cdev) {
+		ret = android_usb_ensure_bound();
+		if (ret) {
+			mutex_unlock(&dev->mutex);
+			return ret;
+		}
+	}
+	cdev = dev->cdev;
+	if (!cdev) {
+		mutex_unlock(&dev->mutex);
+		return -ENODEV;
+	}
 
 	sscanf(buff, "%d", &enabled);
 	printk(KERN_DEBUG "usb: %s enabled=%d, !dev->enabled=%d\n",
@@ -2045,9 +2066,17 @@ static int android_bind(struct usb_composite_dev *cdev)
 	 */
 	usb_gadget_disconnect(gadget);
 
-	ret = android_init_functions(dev->functions, cdev);
-	if (ret)
-		return ret;
+	if (!dev->functions_ready) {
+		ret = android_init_functions(dev->functions, cdev);
+		if (ret)
+			return ret;
+
+		/* Default strings - should be updated by userspace */
+		strncpy(manufacturer_string, "Android", sizeof(manufacturer_string)-1);
+		strncpy(product_string, "Android", sizeof(product_string) - 1);
+		snprintf(serial_string, CHIPID_SIZE + 1, "%016lx", (long)exynos_soc_info.unique_id);
+		dev->functions_ready = true;
+	}
 
 	/* Allocate string descriptor numbers ... note that string
 	 * contents can be overridden by the composite_dev glue.
@@ -2064,10 +2093,10 @@ static int android_bind(struct usb_composite_dev *cdev)
 	strings_dev[STRING_PRODUCT_IDX].id = id;
 	device_desc.iProduct = id;
 
-	/* Default strings - should be updated by userspace */
-	strncpy(manufacturer_string, "Android", sizeof(manufacturer_string)-1);
-	strncpy(product_string, "Android", sizeof(product_string) - 1);
-	snprintf(serial_string, CHIPID_SIZE + 1, "%016lx", (long)exynos_soc_info.unique_id);
+	/* Re-binding after a UDC handoff keeps the strings userspace set
+	 * (ROM init writes iManufacturer/iProduct/iSerial at boot), so the
+	 * device identity does not change when UAC2 is disabled.
+	 */
 
 	id = usb_string_id(cdev);
 	if (id < 0)
@@ -2089,7 +2118,13 @@ static int android_usb_unbind(struct usb_composite_dev *cdev)
 	struct android_dev *dev = _android_dev;
 	printk(KERN_DEBUG "usb: %s\n", __func__);
 	cancel_work_sync(&dev->work);
-	android_cleanup_functions(dev->functions);
+	if (!dev->handoff) {
+		android_cleanup_functions(dev->functions);
+		dev->functions_ready = false;
+	}
+	dev->cdev = NULL;
+	dev->connected = false;
+	dev->sw_connected = false;
 	return 0;
 }
 
@@ -2203,6 +2238,74 @@ static struct usb_composite_driver android_usb_driver = {
 	.disconnect	= android_disconnect,
 	.max_speed	= USB_SPEED_HIGH,
 };
+
+/*
+ * The ROM drives the legacy android_usb gadget through
+ * /sys/class/android_usb/android0, while configfs gadgets (such as UAC2 used
+ * by UsbAudioBridge) bind the same UDC directly.  Hand the UDC over without
+ * tearing down the legacy function devices, so the ROM's init scripts can
+ * still configure them while configfs owns the controller.
+ */
+static int android_usb_ensure_bound(void)
+{
+	struct android_dev *dev = _android_dev;
+	int err;
+
+	if (!dev)
+		return -ENODEV;
+	if (dev->cdev)
+		return 0;
+
+	err = usb_composite_probe(&android_usb_driver);
+	if (err) {
+		pr_err("android_usb: failed to probe driver %d\n", err);
+		return err;
+	}
+
+	/* HACK: exchange composite's setup with ours */
+	android_usb_driver.gadget_driver.setup = android_setup;
+	dev->disable_depth = 1;
+	dev->enabled = false;
+	return 0;
+}
+
+int android_usb_release_udc(void)
+{
+	struct android_dev *dev = _android_dev;
+	struct android_usb_function *f;
+	int ret;
+
+	if (!dev)
+		return -ENODEV;
+
+	mutex_lock(&dev->mutex);
+	if (!dev->cdev) {
+		mutex_unlock(&dev->mutex);
+		return -ENODEV;
+	}
+
+	if (dev->enabled) {
+		android_disable(dev);
+		/* Keep f->disable() callbacks from reconnecting during handoff. */
+		dev->disable_depth = 0x100;
+		list_for_each_entry(f, &dev->enabled_functions, enabled_list) {
+			if (f->disable)
+				f->disable(f);
+		}
+		dev->enabled = false;
+	}
+	dev->disable_depth = 1;
+	dev->connected = false;
+	dev->sw_connected = false;
+	dev->handoff = true;
+
+	ret = usb_gadget_unregister_driver(&android_usb_driver.gadget_driver);
+
+	dev->handoff = false;
+	mutex_unlock(&dev->mutex);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(android_usb_release_udc);
 
 static int android_create_device(struct android_dev *dev)
 {
