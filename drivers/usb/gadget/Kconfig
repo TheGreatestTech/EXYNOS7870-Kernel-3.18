@@ -185,7 +185,8 @@ config USB_F_UAC1
 	tristate
  
 config USB_F_UAC2
-	tristate
+	tristate "USB Audio Class 2.0 function (UAC2)"
+	depends on SND_PCM
 
 config USB_F_UVC
 	tristate
